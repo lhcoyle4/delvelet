@@ -46,6 +46,7 @@ static const MonDef MONS[] = {
   { 's', "goblin shaman", 8, 3, AI_CHASE, 3, 'S', 60 },
   { 'w', "dark wizard",  14, 5, AI_CHASE, 5, 'S', 60 },
   { 'h', "wandering merchant", 20, 2, AI_TRADE, 1, 0, 0 },
+  { 'H', "shopkeeper", 30, 4, AI_TRADE, 1, 0, 0 },
 };
 #define NMONS (int)(sizeof MONS/sizeof *MONS)
 
@@ -137,7 +138,7 @@ static void gen(int depth){
   if(ri(100)<45&&G.nent<MAXENT){ /* a merchant haunts ~half the levels */
     Room *r=&rooms[ri(nr)]; int x=rr(r->x,r->x+r->w-1), y=rr(r->y,r->y+r->h-1);
     if(walkable(x,y)&&!ent_at(x,y)){ Ent *e=&G.ent[G.nent++];
-      const MonDef *d=&MONS[NMONS-1];
+      const MonDef *d=&MONS[NMONS-1-(ri(100)<40)]; /* 40% proper shopkeeper */
       e->x=x; e->y=y; e->hp=e->maxhp=d->hp; e->atk=d->atk; e->arm=2; e->def=d; }
   }
   G.nwares=0; G.trader_idx=-1;
@@ -325,9 +326,11 @@ static int price_of(const ItemDef *d){
   return p<1?1:p;
 }
 static void stock_wares(Ent *trader){
-  G.greed_pct=80+((trader->x*31+trader->y*17+G.depth*13)%81); /* 0.80x-1.60x personality */
+  int shop=trader->def->glyph=='H';
+  G.greed_pct=shop?70+((trader->x*31+trader->y*17)%41)      /* shops: 0.70x-1.10x, established */
+                  :80+((trader->x*31+trader->y*17+G.depth*13)%81); /* wanderers: 0.80x-1.60x */
   G.nwares=0;
-  for(int i=0;i<6;i++){
+  for(int i=0;i<(shop?8:6);i++){
     const ItemDef *d; int guard=0;
     do{ d=&ITEMS[ri(NITEMS)]; }
     while((d->mindepth>G.depth+2||(d->kind=='S'&&ri(100)>=5)||
