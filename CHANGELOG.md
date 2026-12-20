@@ -35,3 +35,10 @@ routed iteration.
 - Scroll item kind `?`: magic mapping (reveals level), teleportation
   (random safe tile), fireball (6-12 dmg to nearest visible monster,
   XP on kill). Read via inventory letter; consumed on use. 15.8 KB.
+
+## v5.1 — Scroll rarity & context-specific drops (design note from Case)
+- Scrolls are rare: floor scatter includes one only ~2% of item slots.
+- New elite casters: goblin shaman (depth 3+) and dark wizard (depth 5+),
+  the only monsters that drop scrolls (60% on death, depth-appropriate).
+- General drop system: MonDef.drop = item kind; loot is context-specific
+  by construction. No fireball scrolls off slimes. 16.6 KB.
