@@ -26,7 +26,7 @@ static int ri(int n){ return (int)(rnd()%(uint32_t)n); }          /* 0..n-1 */
 static int rr(int a,int b){ return a+ri(b-a+1); }                  /* a..b   */
 
 /* ---------- Data tables: extend the game by adding rows ---------- */
-enum { T_WALL, T_FLOOR, T_CORR, T_STAIRS, T_COUNT };
+enum { T_WALL, T_FLOOR, T_CORR, T_STAIRS, T_SDOOR, T_COUNT };
 enum { F_WALK=1, F_OPAQUE=2 };
 typedef struct { char glyph; uint8_t flags; } Tile;
 static const Tile TILES[T_COUNT] = {
@@ -34,6 +34,7 @@ static const Tile TILES[T_COUNT] = {
   [T_FLOOR]  = { '.', F_WALK },
   [T_CORR]   = { '#', F_WALK },   /* corridor drawn dim, see draw() */
   [T_STAIRS] = { '>', F_WALK },
+  [T_SDOOR]  = { '#', F_OPAQUE }, /* secret door: looks like wall */
 };
 enum { AI_WANDER, AI_CHASE, AI_FLEE, AI_TRADE };
 typedef struct { char glyph; const char *name; int hp, atk, ai, mindepth; char drop; int dropchance; } MonDef; /* drop: item kind, context-specific */
@@ -80,6 +81,7 @@ typedef struct {
   FloorItem floor[MAXFLOOR]; int nfloor;
   const ItemDef *inv[26]; int wielded, worn; /* inv index or -1 */
   int xp, level, gold, cha; /* charisma: minor price factor */
+  struct { int x,y,type,known; } traps[24]; int ntraps;
   const ItemDef *wares[8]; int ware_price[8], nwares, trader_idx, greed_pct;
   char msg[128];
 } Game;
@@ -140,6 +142,19 @@ static void gen(int depth){
     if(walkable(x,y)&&!ent_at(x,y)){ Ent *e=&G.ent[G.nent++];
       const MonDef *d=&MONS[NMONS-1-(ri(100)<40)]; /* 40% proper shopkeeper */
       e->x=x; e->y=y; e->hp=e->maxhp=d->hp; e->atk=d->atk; e->arm=2; e->def=d; }
+  }
+  G.ntraps=0;
+  for(int i=0;i<rr(2,4)+depth/2&&G.ntraps<24;i++){
+    Room *r=&rooms[ri(nr)]; int x=rr(r->x,r->x+r->w-1), y=rr(r->y,r->y+r->h-1);
+    if(G.map[y][x]!=T_FLOOR||ent_at(x,y)) continue;
+    G.traps[G.ntraps].x=x; G.traps[G.ntraps].y=y;
+    G.traps[G.ntraps].type=ri(3); G.traps[G.ntraps].known=0; G.ntraps++;
+  }
+  for(int i=0;i<rr(1,3);i++){ /* secret doors in corridor walls */
+    int x=rr(1,W-2), y=rr(1,H-2);
+    if(G.map[y][x]==T_WALL&&
+       ((walkable(x-1,y)&&walkable(x+1,y))||(walkable(x,y-1)&&walkable(x,y+1))))
+      G.map[y][x]=T_SDOOR;
   }
   G.nwares=0; G.trader_idx=-1;
   G.depth=depth;
@@ -202,6 +217,8 @@ static int move_or_attack(Ent *e,int dx,int dy){
   if(t&&t!=e){ if(e==PL&&t->def&&t->def->ai==AI_TRADE){ G.trader_idx=(int)(t-G.ent); return 2; }
     if((e==PL)!=(t==PL)) attack(e,t);
     return 1; }
+  if(e==PL&&inb(nx,ny)&&G.map[ny][nx]==T_SDOOR&&ri(3)==0){
+    G.map[ny][nx]=T_CORR; say("You find a secret door!",""); return 1; }
   if(walkable(nx,ny)){ e->x=nx; e->y=ny; return 1; }
   return 0;
 }
@@ -215,6 +232,34 @@ static void ai(Ent *e){
   else if(sees&&e->def->ai==AI_FLEE&&e->hp<e->maxhp){ mx=(dx<0)-(dx>0); my=mx?0:(dy<0)-(dy>0); }
   else if(ri(3)==0){ mx=rr(-1,1); my=mx?0:rr(-1,1); }
   if(mx||my) move_or_attack(e,mx,my);
+}
+
+/* ---------- Traps & secret doors ---------- */
+static void check_trap(void){
+  for(int i=0;i<G.ntraps;i++) if(G.traps[i].x==PL->x&&G.traps[i].y==PL->y){
+    G.traps[i].known=1;
+    if(G.traps[i].type==0){ int d=rr(1,4); PL->hp-=d;
+      snprintf(G.msg,sizeof G.msg,"A dart trap hits you for %d!",d); }
+    else if(G.traps[i].type==1){ int d=rr(2,6); PL->hp-=d;
+      snprintf(G.msg,sizeof G.msg,"You fall into a pit! (-%d HP)",d); }
+    else { int x,y,g=0; do{ x=ri(W); y=ri(H); }
+      while((!walkable(x,y)||ent_at(x,y))&&++g<500);
+      if(g<500){ PL->x=x; PL->y=y; }
+      say("A teleport trap zaps you elsewhere!",""); }
+    if(PL->hp<=0) G.over=1;
+    return;
+  }
+}
+static void search(void){
+  int found=0;
+  for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){
+    int x=PL->x+dx, y=PL->y+dy; if(!inb(x,y)) continue;
+    if(G.map[y][x]==T_SDOOR&&ri(100)<50){ G.map[y][x]=T_CORR; found=1; }
+    for(int i=0;i<G.ntraps;i++)
+      if(G.traps[i].x==x&&G.traps[i].y==y&&!G.traps[i].known&&ri(100)<60){
+        G.traps[i].known=1; found=1; }
+  }
+  say(found?"You find something hidden!":"You search, but find nothing.","");
 }
 
 /* ---------- Inventory ---------- */
@@ -270,7 +315,7 @@ static void drop_item(int s){
 }
 
 /* ---------- Save / load (binary, versioned; pointers stored as indices) ---------- */
-#define SAVE_MAGIC 0x444C5634u /* "DLV4" */
+#define SAVE_MAGIC 0x444C5635u /* "DLV5" */
 typedef struct { int x,y,hp,maxhp,atk,arm,defidx; } EntSave;
 static int mon_index(const MonDef *d){ return d?(int)(d-MONS):-1; }
 static int item_index(const ItemDef *d){ return d?(int)(d-ITEMS):-1; }
@@ -287,6 +332,8 @@ static void save_game(void){
   for(int i=0;i<G.nfloor;i++){ int v[3]={G.floor[i].x,G.floor[i].y,item_index(G.floor[i].def)};
     fwrite(v,sizeof(int),3,f); }
   for(int i=0;i<26;i++){ int v=item_index(G.inv[i]); fwrite(&v,sizeof(int),1,f); }
+  fwrite(&G.ntraps,sizeof(int),1,f);
+  fwrite(G.traps,sizeof G.traps[0],G.ntraps,f);
   fclose(f); say("Game saved.","");
 }
 static void rd(void *p,size_t n,FILE *f){ if(fread(p,1,n,f)!=n){} }
@@ -307,6 +354,8 @@ static void load_game(void){
     G.floor[i].x=v[0]; G.floor[i].y=v[1]; G.floor[i].def=&ITEMS[v[2]]; }
   for(int i=0;i<26;i++){ int v; rd(&v,sizeof(int)*1,f);
     G.inv[i]=v>=0?&ITEMS[v]:NULL; }
+  rd(&G.ntraps,sizeof(int),f);
+  rd(G.traps,sizeof G.traps[0]*G.ntraps,f);
   fclose(f); G.over=0; say("Game loaded.","");
 }
 
@@ -374,6 +423,8 @@ static void draw(void){
         col=G.vis[y][x]?"":"\033[2m";
         if(G.vis[y][x]) for(int i=0;i<G.nfloor;i++)
           if(G.floor[i].x==x&&G.floor[i].y==y){ c=G.floor[i].def->glyph; col="\033[36m"; }
+        if(G.vis[y][x]) for(int i=0;i<G.ntraps;i++)
+          if(G.traps[i].known&&G.traps[i].x==x&&G.traps[i].y==y){ c='^'; col="\033[35m"; }
         Ent *e=G.vis[y][x]?ent_at(x,y):NULL;
         if(e){ c=e==PL?'@':e->def->glyph; col=e==PL?"\033[1;33m":"\033[31m"; }
       }
@@ -450,6 +501,7 @@ int main(int argc,char **argv){
       case 'S': save_game(); break;
       case 'L': load_game(); printf("\033[2J"); break;
       case 'g': pickup(); acted=1; break;
+      case 's': search(); acted=1; break;
       case 'i': { show_inv(); int k=getkey();
         if(k=='d'){ int k2=getkey(); if(k2>='a'&&k2<='z') drop_item(k2-'a'); }
         else if(k>='a'&&k<='z') apply_item(k-'a');
@@ -462,7 +514,7 @@ int main(int argc,char **argv){
     }
     if(G.over) break;
     if(dx||dy){ int r=move_or_attack(PL,dx,dy);
-      if(r==2){ trade(); acted=1; } else if(r) acted=1; }
+      if(r==2){ trade(); acted=1; } else if(r){ acted=1; check_trap(); } }
     if(!acted) continue;
     G.turn++;
     if(G.turn%10==0&&PL->hp<PL->maxhp) PL->hp++;
