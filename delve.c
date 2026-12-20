@@ -36,13 +36,15 @@ static const Tile TILES[T_COUNT] = {
   [T_STAIRS] = { '>', F_WALK },
 };
 enum { AI_WANDER, AI_CHASE, AI_FLEE };
-typedef struct { char glyph; const char *name; int hp, atk, ai, mindepth; } MonDef;
+typedef struct { char glyph; const char *name; int hp, atk, ai, mindepth; char drop; } MonDef; /* drop: item kind dropped on death, 0=none */
 static const MonDef MONS[] = {
-  { 'r', "rat",    3, 1, AI_FLEE,   1 },
-  { 'g', "goblin", 6, 2, AI_CHASE,  1 },
-  { 'o', "orc",   10, 3, AI_CHASE,  2 },
-  { 'T', "troll", 20, 5, AI_CHASE,  4 },
-  { 'D', "dragon",40, 8, AI_CHASE,  7 },
+  { 'r', "rat",    3, 1, AI_FLEE,  1, 0 },
+  { 'g', "goblin", 6, 2, AI_CHASE,  1, 0 },
+  { 'o', "orc",   10, 3, AI_CHASE,  2, 0 },
+  { 'T', "troll", 20, 5, AI_CHASE,  4, 0 },
+  { 'D', "dragon",40, 8, AI_CHASE,  7, 0 },
+  { 's', "goblin shaman", 8, 3, AI_CHASE, 3, 'S' },
+  { 'w', "dark wizard",  14, 5, AI_CHASE, 5, 'S' },
 };
 #define NMONS (int)(sizeof MONS/sizeof *MONS)
 
@@ -121,7 +123,7 @@ static void gen(int depth){
   G.nfloor=0;
   for(int i=0;i<rr(3,6)&&G.nfloor<MAXFLOOR;i++){
     const ItemDef *d; int guard=0;
-    do{ d=&ITEMS[ri(NITEMS)]; }while(d->mindepth>depth&&++guard<50);
+    do{ d=&ITEMS[ri(NITEMS)]; }while((d->mindepth>depth||(d->kind=='S'&&ri(100)>=2))&&++guard<50);
     if(d->mindepth>depth) continue;
     Room *r=&rooms[ri(nr)];
     int x=rr(r->x,r->x+r->w-1), y=rr(r->y,r->y+r->h-1);
@@ -146,6 +148,18 @@ static void fov(void){
   }
 }
 
+/* ---------- Drops: context-specific loot (scrolls only from casters) ---------- */
+static void maybe_drop(Ent *e){
+  if(!e->def||!e->def->drop||G.nfloor>=MAXFLOOR) return;
+  if(ri(100)>=60) return; /* elites carry one 60% of the time */
+  const ItemDef *pool[16]; int n=0;
+  for(int i=0;i<NITEMS;i++)
+    if(ITEMS[i].kind==e->def->drop&&ITEMS[i].mindepth<=G.depth) pool[n++]=&ITEMS[i];
+  if(!n) return;
+  G.floor[G.nfloor].x=e->x; G.floor[G.nfloor].y=e->y;
+  G.floor[G.nfloor].def=pool[ri(n)]; G.nfloor++;
+}
+
 /* ---------- Combat & actions ---------- */
 static void attack(Ent *a, Ent *d){
   const char *an=a->def?a->def->name:"You", *dn=d->def?d->def->name:"you";
@@ -156,6 +170,7 @@ static void attack(Ent *a, Ent *d){
            d->hp<=0?(d->def?" It dies!":" You die..."):"");
   if(d==PL&&d->hp<=0) G.over=1;
   if(a==PL&&d->def&&d->hp<=0){
+    maybe_drop(d);
     int gain=d->def->hp+d->def->atk*2+G.depth;
     G.xp+=gain;
     int need=G.level*20;
@@ -217,7 +232,7 @@ static void apply_item(int s){ /* wield/wear/quaff/eat by kind */
       if(best){ int dmg=rr(6,12); best->hp-=dmg;
         snprintf(G.msg,sizeof G.msg,"A fireball engulfs the %s for %d!%s",
           best->def->name,dmg,best->hp<=0?" It dies!":"");
-        if(best->hp<=0){ G.xp+=best->def->hp+best->def->atk*2+G.depth; } }
+        if(best->hp<=0){ maybe_drop(best); G.xp+=best->def->hp+best->def->atk*2+G.depth; } }
       else say("The fireball finds no target.",""); }
     G.inv[s]=NULL; }
   else if(d->kind=='F'){ PL->hp+=d->power; if(PL->hp>PL->maxhp)PL->hp=PL->maxhp;
