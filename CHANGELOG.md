@@ -61,3 +61,9 @@ routed iteration.
 ## v6.1 — Proper shops (clarification: shops, not drops)
 - Shopkeepers `H` (40% of traders): established shops stock 8 wares at
   fairer greed 0.70x-1.10x; wandering merchants stock 6 at 0.80x-1.60x.
+
+## v6.2 — Charisma (minor) + ROADMAP.md
+- Charisma stat (starts 10, +1 every 3rd level): price nudge +-1%/point,
+  capped +-10%. Scarcity/greed/environment remain dominant (Case's call).
+- ROADMAP.md: NetHack + Caves of Qud systems ordered by fun/effort.
+  Save v4. 
