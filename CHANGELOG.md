@@ -1,0 +1,32 @@
+# Delvelet — iteration log
+
+Built Dec 20, 2026 through Model Router "Route:" orders: Case directs,
+Wintermute orchestrates, provider models take lanes. Each entry is one
+routed iteration.
+
+## v1 — Core roguelike (Route order #1)
+- Design dispatched to the coding lane (Claude Sonnet 5.5): single-file C,
+  data-table tiles/monsters, flat entity array, banner-separated sections.
+- Implemented + verified by Wintermute: procedural rooms/corridors, fog of
+  war with memory, bump combat, wander/chase/flee AI, depth scaling,
+  HP regen, seedable RNG. 8.2 KB source, libc only, Linux + Windows.
+
+## v2 — Items & inventory (Route order #2)
+- Item table (weapons/armor/potions/food, depth-gated), floor items,
+  `g` pickup, `i` inventory screen, wield/wear/quaff/eat, drop.
+- Equipment modifies attack/armor; consumables heal. 11.9 KB.
+- Testing found and fixed an EOF hang in piped input.
+
+## v3 — Save/load (Route order #3)
+- `S`/`L`, versioned binary save (`delve.sav`, ~3.9 KB): RNG state, map +
+  explored memory, monsters, floor items, inventory, equipment.
+- Pointers stored as table indices; corrupt/incompatible saves rejected.
+  Round-trip verified. 14.2 KB.
+
+## v4 — XP & levels (Route order #4)
+- Kill XP scales with monster stats + depth; curve level*20.
+- Level-up: +4 max HP/heal, +1 attack every even level.
+- Save format bumped to v2. 14.7 KB.
+
+## Repo
+- Published to GitHub Dec 20, 2026 (Route order #5).
