@@ -46,7 +46,7 @@ static const MonDef MONS[] = {
 };
 #define NMONS (int)(sizeof MONS/sizeof *MONS)
 
-/* Items: new content = new row. kind: W weapon A armor P potion F food */
+/* Items: new content = new row. kind: W weapon A armor P potion F food S scroll (power=effect id) */
 typedef struct { char glyph; const char *name; char kind; int power, mindepth; } ItemDef;
 static const ItemDef ITEMS[] = {
   { ')', "dagger",        'W', 2, 1 },
@@ -58,6 +58,9 @@ static const ItemDef ITEMS[] = {
   { '[', "plate mail",    'A', 5, 4 },
   { '!', "potion of healing", 'P', 8, 1 },
   { '%', "food ration",   'F', 4, 1 },
+  { '?', "scroll of magic mapping", 'S', 1, 1 },
+  { '?', "scroll of teleportation", 'S', 2, 1 },
+  { '?', "scroll of fireball",      'S', 3, 2 },
 };
 #define NITEMS (int)(sizeof ITEMS/sizeof *ITEMS)
 #define MAXFLOOR 64
@@ -198,6 +201,24 @@ static void apply_item(int s){ /* wield/wear/quaff/eat by kind */
     snprintf(G.msg,sizeof G.msg,"You wear the %s.",d->name); }
   else if(d->kind=='P'){ PL->hp+=d->power; if(PL->hp>PL->maxhp)PL->hp=PL->maxhp;
     snprintf(G.msg,sizeof G.msg,"You quaff the %s. (+%d HP)",d->name,d->power);
+    G.inv[s]=NULL; }
+  else if(d->kind=='S'){
+    if(d->power==1){ memset(G.seen,1,sizeof G.seen);
+      say("The scroll reveals the whole level!",""); }
+    else if(d->power==2){ int x,y,guard=0;
+      do{ x=ri(W); y=ri(H); }while((!walkable(x,y)||ent_at(x,y))&&++guard<500);
+      if(guard<500){ PL->x=x; PL->y=y; say("You vanish and reappear elsewhere!",""); }
+      else say("The scroll fizzles.",""); }
+    else if(d->power==3){ Ent *best=NULL; int bd=999;
+      for(int i=1;i<G.nent;i++){ Ent *e=&G.ent[i];
+        if(e->hp>0&&G.vis[e->y][e->x]){
+          int dd=abs(e->x-PL->x)+abs(e->y-PL->y);
+          if(dd<bd){ bd=dd; best=e; } } }
+      if(best){ int dmg=rr(6,12); best->hp-=dmg;
+        snprintf(G.msg,sizeof G.msg,"A fireball engulfs the %s for %d!%s",
+          best->def->name,dmg,best->hp<=0?" It dies!":"");
+        if(best->hp<=0){ G.xp+=best->def->hp+best->def->atk*2+G.depth; } }
+      else say("The fireball finds no target.",""); }
     G.inv[s]=NULL; }
   else if(d->kind=='F'){ PL->hp+=d->power; if(PL->hp>PL->maxhp)PL->hp=PL->maxhp;
     snprintf(G.msg,sizeof G.msg,"You eat the %s. (+%d HP)",d->name,d->power);
