@@ -57,3 +57,7 @@ routed iteration.
   scrolls 3x scarcity and only ~5% stocked; food pricier deeper;
   each merchant has a greed personality 0.80x-1.60x. Sell at 40%.
 - Save format v3 (gold persists). 20.4 KB.
+
+## v6.1 — Proper shops (clarification: shops, not drops)
+- Shopkeepers `H` (40% of traders): established shops stock 8 wares at
+  fairer greed 0.70x-1.10x; wandering merchants stock 6 at 0.80x-1.60x.
