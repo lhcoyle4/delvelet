@@ -67,3 +67,8 @@ routed iteration.
   capped +-10%. Scarcity/greed/environment remain dominant (Case's call).
 - ROADMAP.md: NetHack + Caves of Qud systems ordered by fun/effort.
   Save v4. 
+
+## v7 — Traps & secret doors (Roadmap #1, "Route: next")
+- Hidden traps ^: dart (1-4), pit (2-6), teleport; 2-4+depth/2 per level.
+- Secret doors look like walls; bump (1/3) or search `s` (50%) reveals;
+  search also reveals adjacent traps (60%). Save v5. 22.4 KB.
