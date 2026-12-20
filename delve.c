@@ -35,7 +35,7 @@ static const Tile TILES[T_COUNT] = {
   [T_CORR]   = { '#', F_WALK },   /* corridor drawn dim, see draw() */
   [T_STAIRS] = { '>', F_WALK },
 };
-enum { AI_WANDER, AI_CHASE, AI_FLEE };
+enum { AI_WANDER, AI_CHASE, AI_FLEE, AI_TRADE };
 typedef struct { char glyph; const char *name; int hp, atk, ai, mindepth; char drop; int dropchance; } MonDef; /* drop: item kind, context-specific */
 static const MonDef MONS[] = {
   { 'r', "rat",    3, 1, AI_FLEE,  1, 'F', 50 },
@@ -45,6 +45,7 @@ static const MonDef MONS[] = {
   { 'D', "dragon",40, 8, AI_CHASE,  7, 'P', 80 },
   { 's', "goblin shaman", 8, 3, AI_CHASE, 3, 'S', 60 },
   { 'w', "dark wizard",  14, 5, AI_CHASE, 5, 'S', 60 },
+  { 'h', "wandering merchant", 20, 2, AI_TRADE, 1, 0, 0 },
 };
 #define NMONS (int)(sizeof MONS/sizeof *MONS)
 
@@ -77,7 +78,8 @@ typedef struct {
   Ent ent[MAXENT]; int nent, depth, turn, over;
   FloorItem floor[MAXFLOOR]; int nfloor;
   const ItemDef *inv[26]; int wielded, worn; /* inv index or -1 */
-  int xp, level;
+  int xp, level, gold;
+  const ItemDef *wares[8]; int ware_price[8], nwares, trader_idx, greed_pct;
   char msg[128];
 } Game;
 static Game G;
@@ -132,6 +134,13 @@ static void gen(int depth){
     if(!walkable(x,y)) continue;
     G.floor[G.nfloor].x=x; G.floor[G.nfloor].y=y; G.floor[G.nfloor].def=d; G.nfloor++;
   }
+  if(ri(100)<45&&G.nent<MAXENT){ /* a merchant haunts ~half the levels */
+    Room *r=&rooms[ri(nr)]; int x=rr(r->x,r->x+r->w-1), y=rr(r->y,r->y+r->h-1);
+    if(walkable(x,y)&&!ent_at(x,y)){ Ent *e=&G.ent[G.nent++];
+      const MonDef *d=&MONS[NMONS-1];
+      e->x=x; e->y=y; e->hp=e->maxhp=d->hp; e->atk=d->atk; e->arm=2; e->def=d; }
+  }
+  G.nwares=0; G.trader_idx=-1;
   G.depth=depth;
 }
 
@@ -152,7 +161,11 @@ static void fov(void){
 
 /* ---------- Drops: context-specific loot (scrolls only from casters) ---------- */
 static void maybe_drop(Ent *e){
-  if(!e->def||!e->def->drop||G.nfloor>=MAXFLOOR) return;
+  if(!e->def) return;
+  int gold=rr(0,e->def->hp+e->def->atk*3+G.depth*2); /* richer prey, richer purse */
+  if(gold>0){ G.gold+=gold;
+    snprintf(G.msg,sizeof G.msg,"You loot %d gold from the %s.",gold,e->def->name); }
+  if(!e->def->drop||G.nfloor>=MAXFLOOR) return;
   if(ri(100)>=e->def->dropchance) return;
   const ItemDef *pool[16]; int n=0;
   for(int i=0;i<NITEMS;i++)
@@ -184,11 +197,14 @@ static void attack(Ent *a, Ent *d){
 }
 static int move_or_attack(Ent *e,int dx,int dy){
   int nx=e->x+dx, ny=e->y+dy; Ent *t=ent_at(nx,ny);
-  if(t&&t!=e){ if((e==PL)!=(t==PL)) attack(e,t); return 1; }
+  if(t&&t!=e){ if(e==PL&&t->def&&t->def->ai==AI_TRADE){ G.trader_idx=(int)(t-G.ent); return 2; }
+    if((e==PL)!=(t==PL)) attack(e,t);
+    return 1; }
   if(walkable(nx,ny)){ e->x=nx; e->y=ny; return 1; }
   return 0;
 }
 static void ai(Ent *e){
+  if(e->def->ai==AI_TRADE) return; /* merchants mind their stall */
   int dx=PL->x-e->x, dy=PL->y-e->y, dist=abs(dx)+abs(dy);
   int sees=dist<=8&&los(e->x,e->y,PL->x,PL->y);
   if(sees&&dist==1){ attack(e,PL); return; }
@@ -252,7 +268,7 @@ static void drop_item(int s){
 }
 
 /* ---------- Save / load (binary, versioned; pointers stored as indices) ---------- */
-#define SAVE_MAGIC 0x444C5632u /* "DLV2" */
+#define SAVE_MAGIC 0x444C5633u /* "DLV3" */
 typedef struct { int x,y,hp,maxhp,atk,arm,defidx; } EntSave;
 static int mon_index(const MonDef *d){ return d?(int)(d-MONS):-1; }
 static int item_index(const ItemDef *d){ return d?(int)(d-ITEMS):-1; }
@@ -260,8 +276,8 @@ static void save_game(void){
   FILE *f=fopen("delve.sav","wb"); if(!f){ say("Cannot write save file.",""); return; }
   uint32_t magic=SAVE_MAGIC; fwrite(&magic,4,1,f);
   fwrite(&rng_state,4,1,f);
-  int hdr[7]={G.nent,G.depth,G.turn,G.nfloor,G.wielded,G.xp,G.level};
-  fwrite(hdr,sizeof(int),7,f); fwrite(&G.worn,sizeof(int),1,f);
+  int hdr[8]={G.nent,G.depth,G.turn,G.nfloor,G.wielded,G.xp,G.level,G.gold};
+  fwrite(hdr,sizeof(int),8,f); fwrite(&G.worn,sizeof(int),1,f);
   fwrite(G.map,1,sizeof G.map,f); fwrite(G.seen,1,sizeof G.seen,f);
   for(int i=0;i<G.nent;i++){ EntSave e={G.ent[i].x,G.ent[i].y,G.ent[i].hp,
     G.ent[i].maxhp,G.ent[i].atk,G.ent[i].arm,mon_index(G.ent[i].def)};
@@ -277,9 +293,9 @@ static void load_game(void){
   uint32_t magic=0; if(fread(&magic,4,1,f)!=1||magic!=SAVE_MAGIC){
     fclose(f); say("Save file is corrupt or from another version.",""); return; }
   rd(&rng_state,4,f);
-  int hdr[7]; rd(hdr,sizeof(int)*7,f); rd(&G.worn,sizeof(int)*1,f);
+  int hdr[8]; rd(hdr,sizeof(int)*8,f); rd(&G.worn,sizeof(int)*1,f);
   G.nent=hdr[0]; G.depth=hdr[1]; G.turn=hdr[2]; G.nfloor=hdr[3]; G.wielded=hdr[4];
-  G.xp=hdr[5]; G.level=hdr[6];
+  G.xp=hdr[5]; G.level=hdr[6]; G.gold=hdr[7]; G.nwares=0; G.trader_idx=-1;
   rd(G.map,sizeof G.map,f); rd(G.seen,sizeof G.seen,f);
   for(int i=0;i<G.nent;i++){ EntSave e; rd(&e,sizeof e,f);
     G.ent[i].x=e.x; G.ent[i].y=e.y; G.ent[i].hp=e.hp; G.ent[i].maxhp=e.maxhp;
@@ -290,6 +306,35 @@ static void load_game(void){
   for(int i=0;i<26;i++){ int v; rd(&v,sizeof(int)*1,f);
     G.inv[i]=v>=0?&ITEMS[v]:NULL; }
   fclose(f); G.over=0; say("Game loaded.","");
+}
+
+/* ---------- Economy: prices from scarcity, greed, environment ---------- */
+static int base_price(const ItemDef *d){
+  switch(d->kind){ case 'W': return d->power*15; case 'A': return d->power*20;
+    case 'P': return 30; case 'F': return 5+d->power;
+    case 'S': return 150; default: return 10; }
+}
+static int scarcity_pct(const ItemDef *d){ /* scrolls scarce; food scarcer deeper */
+  if(d->kind=='S') return 300;
+  if(d->kind=='F') return 100+G.depth*15;
+  if(d->kind=='P') return 120;
+  return 100;
+}
+static int price_of(const ItemDef *d){
+  int p=base_price(d)*scarcity_pct(d)/100*G.greed_pct/100;
+  return p<1?1:p;
+}
+static void stock_wares(Ent *trader){
+  G.greed_pct=80+((trader->x*31+trader->y*17+G.depth*13)%81); /* 0.80x-1.60x personality */
+  G.nwares=0;
+  for(int i=0;i<6;i++){
+    const ItemDef *d; int guard=0;
+    do{ d=&ITEMS[ri(NITEMS)]; }
+    while((d->mindepth>G.depth+2||(d->kind=='S'&&ri(100)>=5)||
+           strstr(d->name,"rat meat"))&&++guard<60);
+    if(guard>=60) continue;
+    G.wares[G.nwares]=d; G.ware_price[G.nwares]=price_of(d); G.nwares++;
+  }
 }
 
 /* ---------- Terminal I/O ---------- */
@@ -329,7 +374,7 @@ static void draw(void){
     }
     printf("\r\n");
   }
-  printf("HP %d/%d  Lv %d  XP %d/%d  Depth %d  Turn %d  %s\033[K\r\n",PL->hp,PL->maxhp,G.level,G.xp,G.level*20,G.depth,G.turn,G.msg);
+  printf("HP %d/%d  Lv %d  XP %d/%d  Gold %d  Depth %d  Turn %d  %s\033[K\r\n",PL->hp,PL->maxhp,G.level,G.xp,G.level*20,G.gold,G.depth,G.turn,G.msg);
   fflush(stdout);
 }
 
@@ -343,12 +388,46 @@ static void show_inv(void){
   fflush(stdout);
 }
 
+static void trade(void){
+  Ent *t=&G.ent[G.trader_idx];
+  if(G.nwares==0) stock_wares(t);
+  for(;;){
+    printf("\033[H\033[2J%s (greed x%.2f)   Your gold: %d\r\n\r\n",
+      t->def->name,G.greed_pct/100.0,G.gold);
+    for(int i=0;i<G.nwares;i++)
+      printf(" %c - %-28s %4d gold\r\n",'a'+i,G.wares[i]->name,G.ware_price[i]);
+    printf("\r\n letter=buy  s+letter=sell from pack (40%%)  q=leave\r\n");
+    int any=0;
+    for(int i=0;i<26;i++) if(G.inv[i]){ if(!any++){printf(" Pack:\r\n");any=1;}
+      printf("  %c - %-28s sells %d\r\n",'a'+i,G.inv[i]->name,price_of(G.inv[i])*2/5); }
+    fflush(stdout);
+    int k=getkey();
+    if(k=='q'||k==27) break;
+    if(k=='s'){ int k2=getkey();
+      if(k2>='a'&&k2<='z'&&G.inv[k2-'a']){
+        int v=price_of(G.inv[k2-'a'])*2/5; G.gold+=v;
+        snprintf(G.msg,sizeof G.msg,"Sold %s for %d gold.",G.inv[k2-'a']->name,v);
+        if(G.wielded==k2-'a'){G.wielded=-1;PL->atk=4;}
+        if(G.worn==k2-'a'){G.worn=-1;PL->arm=1;}
+        G.inv[k2-'a']=NULL; }
+      continue; }
+    if(k>='a'&&k<'a'+G.nwares){ int i=k-'a', slot=inv_free();
+      if(slot<0) say("Your pack is full.","");
+      else if(G.gold<G.ware_price[i]) say("You cannot afford that.","");
+      else{ G.gold-=G.ware_price[i]; G.inv[slot]=G.wares[i];
+        snprintf(G.msg,sizeof G.msg,"Bought %s for %d gold (%c).",
+          G.wares[i]->name,G.ware_price[i],'a'+slot);
+        G.wares[i]=G.wares[--G.nwares]; G.ware_price[i]=G.ware_price[G.nwares]; } }
+  }
+  printf("\033[2J");
+}
+
 /* ---------- Main loop ---------- */
 int main(int argc,char **argv){
   rng_state=argc>1?(uint32_t)strtoul(argv[1],0,10):(uint32_t)time(0);
   if(!rng_state) rng_state=1;
   memset(&G,0,sizeof G);
-  PL->hp=PL->maxhp=16; PL->atk=4; PL->arm=1; PL->def=NULL; G.wielded=G.worn=-1; G.level=1; G.xp=0;
+  PL->hp=PL->maxhp=16; PL->atk=4; PL->arm=1; PL->def=NULL; G.wielded=G.worn=-1; G.level=1; G.xp=0; G.gold=20; G.trader_idx=-1;
   gen(1); say("Welcome to Delvelet. Find the stairs (>).","");
   raw(1); printf("\033[2J\033[?25l");
   while(!G.over){
@@ -375,7 +454,8 @@ int main(int argc,char **argv){
         break;
     }
     if(G.over) break;
-    if((dx||dy)&&move_or_attack(PL,dx,dy)) acted=1;
+    if(dx||dy){ int r=move_or_attack(PL,dx,dy);
+      if(r==2){ trade(); acted=1; } else if(r) acted=1; }
     if(!acted) continue;
     G.turn++;
     if(G.turn%10==0&&PL->hp<PL->maxhp) PL->hp++;
