@@ -72,3 +72,7 @@ routed iteration.
 - Hidden traps ^: dart (1-4), pit (2-6), teleport; 2-4+depth/2 per level.
 - Secret doors look like walls; bump (1/3) or search `s` (50%) reveals;
   search also reveals adjacent traps (60%). Save v5. 22.4 KB.
+
+## v7.1 — Browser version
+- delvelet.html: full JS port (all v7 systems), save via localStorage.
+- Live at https://lhcoyle4.github.io/delvelet.html for playtesting on Lemur.
