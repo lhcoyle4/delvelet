@@ -24,7 +24,8 @@ hjkl / arrows / yubn diagonals to move, bump to attack, `.` wait,
 ## v1 features
 Procedural rooms + corridors, fog of war with memory, bump combat,
 wander/chase/flee monster AI, depth scaling, HP regen, status line,
-items + inventory (weapons, armor, healing potions, food; equip affects
+items + inventory (weapons, armor, healing potions, food, scrolls of magic
+mapping/teleportation/fireball; equip affects
 attack/armor, consumables heal), XP + levels (kill XP scales with monster
 and depth; level-up: +4 max HP, +1 attack every other level), save/load (`delve.sav`, versioned binary;
 full state incl. RNG, map memory, monsters, floor items, inventory, equipment).
