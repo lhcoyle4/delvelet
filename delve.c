@@ -36,15 +36,15 @@ static const Tile TILES[T_COUNT] = {
   [T_STAIRS] = { '>', F_WALK },
 };
 enum { AI_WANDER, AI_CHASE, AI_FLEE };
-typedef struct { char glyph; const char *name; int hp, atk, ai, mindepth; char drop; } MonDef; /* drop: item kind dropped on death, 0=none */
+typedef struct { char glyph; const char *name; int hp, atk, ai, mindepth; char drop; int dropchance; } MonDef; /* drop: item kind, context-specific */
 static const MonDef MONS[] = {
-  { 'r', "rat",    3, 1, AI_FLEE,  1, 0 },
-  { 'g', "goblin", 6, 2, AI_CHASE,  1, 0 },
-  { 'o', "orc",   10, 3, AI_CHASE,  2, 0 },
-  { 'T', "troll", 20, 5, AI_CHASE,  4, 0 },
-  { 'D', "dragon",40, 8, AI_CHASE,  7, 0 },
-  { 's', "goblin shaman", 8, 3, AI_CHASE, 3, 'S' },
-  { 'w', "dark wizard",  14, 5, AI_CHASE, 5, 'S' },
+  { 'r', "rat",    3, 1, AI_FLEE,  1, 'F', 50 },
+  { 'g', "goblin", 6, 2, AI_CHASE,  1, 'W', 30 },
+  { 'o', "orc",   10, 3, AI_CHASE,  2, 'W', 45 },
+  { 'T', "troll", 20, 5, AI_CHASE,  4, 'A', 40 },
+  { 'D', "dragon",40, 8, AI_CHASE,  7, 'P', 80 },
+  { 's', "goblin shaman", 8, 3, AI_CHASE, 3, 'S', 60 },
+  { 'w', "dark wizard",  14, 5, AI_CHASE, 5, 'S', 60 },
 };
 #define NMONS (int)(sizeof MONS/sizeof *MONS)
 
@@ -63,6 +63,8 @@ static const ItemDef ITEMS[] = {
   { '?', "scroll of magic mapping", 'S', 1, 1 },
   { '?', "scroll of teleportation", 'S', 2, 1 },
   { '?', "scroll of fireball",      'S', 3, 2 },
+  { '%', "rat meat",    'F', 3, 1 },
+  { '%', "piece of cheese", 'F', 2, 1 },
 };
 #define NITEMS (int)(sizeof ITEMS/sizeof *ITEMS)
 #define MAXFLOOR 64
@@ -123,7 +125,7 @@ static void gen(int depth){
   G.nfloor=0;
   for(int i=0;i<rr(3,6)&&G.nfloor<MAXFLOOR;i++){
     const ItemDef *d; int guard=0;
-    do{ d=&ITEMS[ri(NITEMS)]; }while((d->mindepth>depth||(d->kind=='S'&&ri(100)>=2))&&++guard<50);
+    do{ d=&ITEMS[ri(NITEMS)]; }while((d->mindepth>depth||(d->kind=='S'&&ri(100)>=2)||strstr(d->name,"rat meat")||strstr(d->name,"cheese"))&&++guard<50);
     if(d->mindepth>depth) continue;
     Room *r=&rooms[ri(nr)];
     int x=rr(r->x,r->x+r->w-1), y=rr(r->y,r->y+r->h-1);
@@ -151,7 +153,7 @@ static void fov(void){
 /* ---------- Drops: context-specific loot (scrolls only from casters) ---------- */
 static void maybe_drop(Ent *e){
   if(!e->def||!e->def->drop||G.nfloor>=MAXFLOOR) return;
-  if(ri(100)>=60) return; /* elites carry one 60% of the time */
+  if(ri(100)>=e->def->dropchance) return;
   const ItemDef *pool[16]; int n=0;
   for(int i=0;i<NITEMS;i++)
     if(ITEMS[i].kind==e->def->drop&&ITEMS[i].mindepth<=G.depth) pool[n++]=&ITEMS[i];
