@@ -16,7 +16,7 @@ Delvelet's own design principles:
 - [x] Charisma as minor price factor (v6.2)
 
 ## Next — high fun, low effort
-1. [ ] Traps & secret doors (NetHack) — hidden ^, search command
+1. [x] Traps & secret doors (NetHack) — hidden ^, search command
 2. [ ] Hunger clock + corpses (NetHack) — food matters, eat what you kill
 3. [ ] Status effects: poison, paralysis, confusion (NetHack)
 4. [ ] Monster special attacks: dragon breath, shaman/wizard spellcasting
