@@ -79,7 +79,7 @@ typedef struct {
   Ent ent[MAXENT]; int nent, depth, turn, over;
   FloorItem floor[MAXFLOOR]; int nfloor;
   const ItemDef *inv[26]; int wielded, worn; /* inv index or -1 */
-  int xp, level, gold;
+  int xp, level, gold, cha; /* charisma: minor price factor */
   const ItemDef *wares[8]; int ware_price[8], nwares, trader_idx, greed_pct;
   char msg[128];
 } Game;
@@ -192,6 +192,7 @@ static void attack(Ent *a, Ent *d){
     int need=G.level*20;
     if(G.xp>=need){ G.xp-=need; G.level++; PL->maxhp+=4; PL->hp+=4;
       if(G.level%2==0) PL->atk++;
+      if(G.level%3==0) G.cha++;
       snprintf(G.msg,sizeof G.msg,"Welcome to level %d! (+%d XP)",G.level,gain);
     } else snprintf(G.msg,sizeof G.msg,"You kill the %s. (+%d XP)",d->def->name,gain);
   }
@@ -269,7 +270,7 @@ static void drop_item(int s){
 }
 
 /* ---------- Save / load (binary, versioned; pointers stored as indices) ---------- */
-#define SAVE_MAGIC 0x444C5633u /* "DLV3" */
+#define SAVE_MAGIC 0x444C5634u /* "DLV4" */
 typedef struct { int x,y,hp,maxhp,atk,arm,defidx; } EntSave;
 static int mon_index(const MonDef *d){ return d?(int)(d-MONS):-1; }
 static int item_index(const ItemDef *d){ return d?(int)(d-ITEMS):-1; }
@@ -277,8 +278,8 @@ static void save_game(void){
   FILE *f=fopen("delve.sav","wb"); if(!f){ say("Cannot write save file.",""); return; }
   uint32_t magic=SAVE_MAGIC; fwrite(&magic,4,1,f);
   fwrite(&rng_state,4,1,f);
-  int hdr[8]={G.nent,G.depth,G.turn,G.nfloor,G.wielded,G.xp,G.level,G.gold};
-  fwrite(hdr,sizeof(int),8,f); fwrite(&G.worn,sizeof(int),1,f);
+  int hdr[9]={G.nent,G.depth,G.turn,G.nfloor,G.wielded,G.xp,G.level,G.gold,G.cha};
+  fwrite(hdr,sizeof(int),9,f); fwrite(&G.worn,sizeof(int),1,f);
   fwrite(G.map,1,sizeof G.map,f); fwrite(G.seen,1,sizeof G.seen,f);
   for(int i=0;i<G.nent;i++){ EntSave e={G.ent[i].x,G.ent[i].y,G.ent[i].hp,
     G.ent[i].maxhp,G.ent[i].atk,G.ent[i].arm,mon_index(G.ent[i].def)};
@@ -294,9 +295,9 @@ static void load_game(void){
   uint32_t magic=0; if(fread(&magic,4,1,f)!=1||magic!=SAVE_MAGIC){
     fclose(f); say("Save file is corrupt or from another version.",""); return; }
   rd(&rng_state,4,f);
-  int hdr[8]; rd(hdr,sizeof(int)*8,f); rd(&G.worn,sizeof(int)*1,f);
+  int hdr[9]; rd(hdr,sizeof(int)*9,f); rd(&G.worn,sizeof(int)*1,f);
   G.nent=hdr[0]; G.depth=hdr[1]; G.turn=hdr[2]; G.nfloor=hdr[3]; G.wielded=hdr[4];
-  G.xp=hdr[5]; G.level=hdr[6]; G.gold=hdr[7]; G.nwares=0; G.trader_idx=-1;
+  G.xp=hdr[5]; G.level=hdr[6]; G.gold=hdr[7]; G.cha=hdr[8]; G.nwares=0; G.trader_idx=-1;
   rd(G.map,sizeof G.map,f); rd(G.seen,sizeof G.seen,f);
   for(int i=0;i<G.nent;i++){ EntSave e; rd(&e,sizeof e,f);
     G.ent[i].x=e.x; G.ent[i].y=e.y; G.ent[i].hp=e.hp; G.ent[i].maxhp=e.maxhp;
@@ -322,7 +323,10 @@ static int scarcity_pct(const ItemDef *d){ /* scrolls scarce; food scarcer deepe
   return 100;
 }
 static int price_of(const ItemDef *d){
-  int p=base_price(d)*scarcity_pct(d)/100*G.greed_pct/100;
+  /* scarcity x greed x environment dominate; charisma is a nudge:
+     +-1% per point from 10, capped +-10% (Case's design call) */
+  int cha_pct=100-(G.cha-10); if(cha_pct<90)cha_pct=90; if(cha_pct>110)cha_pct=110;
+  int p=base_price(d)*scarcity_pct(d)/100*G.greed_pct/100*cha_pct/100;
   return p<1?1:p;
 }
 static void stock_wares(Ent *trader){
@@ -430,7 +434,7 @@ int main(int argc,char **argv){
   rng_state=argc>1?(uint32_t)strtoul(argv[1],0,10):(uint32_t)time(0);
   if(!rng_state) rng_state=1;
   memset(&G,0,sizeof G);
-  PL->hp=PL->maxhp=16; PL->atk=4; PL->arm=1; PL->def=NULL; G.wielded=G.worn=-1; G.level=1; G.xp=0; G.gold=20; G.trader_idx=-1;
+  PL->hp=PL->maxhp=16; PL->atk=4; PL->arm=1; PL->def=NULL; G.wielded=G.worn=-1; G.level=1; G.xp=0; G.gold=20; G.cha=10; G.trader_idx=-1;
   gen(1); say("Welcome to Delvelet. Find the stairs (>).","");
   raw(1); printf("\033[2J\033[?25l");
   while(!G.over){
