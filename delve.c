@@ -1,0 +1,349 @@
+/* Delvelet - a tiny NetHack-inspired roguelike in C. libc only.
+ * Design: data tables for tiles/monsters (new content = new row),
+ * flat entity array, banner-separated sections ready to split into files.
+ * Build: cc -O2 -std=c99 -Wall -o delve delve.c   Run: ./delve [seed]
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <time.h>
+#ifdef _WIN32
+#include <conio.h>
+#else
+#include <termios.h>
+#include <unistd.h>
+#endif
+
+#define W 80
+#define H 22
+#define MAXENT 128
+
+/* ---------- RNG (seedable, xorshift32) ---------- */
+static uint32_t rng_state = 1;
+static uint32_t rnd(void){ rng_state^=rng_state<<13; rng_state^=rng_state>>17; rng_state^=rng_state<<5; return rng_state; }
+static int ri(int n){ return (int)(rnd()%(uint32_t)n); }          /* 0..n-1 */
+static int rr(int a,int b){ return a+ri(b-a+1); }                  /* a..b   */
+
+/* ---------- Data tables: extend the game by adding rows ---------- */
+enum { T_WALL, T_FLOOR, T_CORR, T_STAIRS, T_COUNT };
+enum { F_WALK=1, F_OPAQUE=2 };
+typedef struct { char glyph; uint8_t flags; } Tile;
+static const Tile TILES[T_COUNT] = {
+  [T_WALL]   = { '#', F_OPAQUE },
+  [T_FLOOR]  = { '.', F_WALK },
+  [T_CORR]   = { '#', F_WALK },   /* corridor drawn dim, see draw() */
+  [T_STAIRS] = { '>', F_WALK },
+};
+enum { AI_WANDER, AI_CHASE, AI_FLEE };
+typedef struct { char glyph; const char *name; int hp, atk, ai, mindepth; } MonDef;
+static const MonDef MONS[] = {
+  { 'r', "rat",    3, 1, AI_FLEE,   1 },
+  { 'g', "goblin", 6, 2, AI_CHASE,  1 },
+  { 'o', "orc",   10, 3, AI_CHASE,  2 },
+  { 'T', "troll", 20, 5, AI_CHASE,  4 },
+  { 'D', "dragon",40, 8, AI_CHASE,  7 },
+};
+#define NMONS (int)(sizeof MONS/sizeof *MONS)
+
+/* Items: new content = new row. kind: W weapon A armor P potion F food */
+typedef struct { char glyph; const char *name; char kind; int power, mindepth; } ItemDef;
+static const ItemDef ITEMS[] = {
+  { ')', "dagger",        'W', 2, 1 },
+  { ')', "short sword",   'W', 4, 1 },
+  { ')', "long sword",    'W', 6, 3 },
+  { ')', "battle axe",    'W', 8, 5 },
+  { '[', "leather armor", 'A', 1, 1 },
+  { '[', "chain mail",    'A', 3, 2 },
+  { '[', "plate mail",    'A', 5, 4 },
+  { '!', "potion of healing", 'P', 8, 1 },
+  { '%', "food ration",   'F', 4, 1 },
+};
+#define NITEMS (int)(sizeof ITEMS/sizeof *ITEMS)
+#define MAXFLOOR 64
+typedef struct { int x,y; const ItemDef *def; } FloorItem;
+
+/* ---------- World ---------- */
+typedef struct { int x,y,hp,maxhp,atk,arm; const MonDef *def; } Ent; /* def NULL = player */
+typedef struct {
+  uint8_t map[H][W], seen[H][W], vis[H][W];
+  Ent ent[MAXENT]; int nent, depth, turn, over;
+  FloorItem floor[MAXFLOOR]; int nfloor;
+  const ItemDef *inv[26]; int wielded, worn; /* inv index or -1 */
+  int xp, level;
+  char msg[128];
+} Game;
+static Game G;
+#define PL (&G.ent[0])
+
+static int inb(int x,int y){ return x>=0&&y>=0&&x<W&&y<H; }
+static int walkable(int x,int y){ return inb(x,y)&&(TILES[G.map[y][x]].flags&F_WALK); }
+static Ent *ent_at(int x,int y){
+  for(int i=0;i<G.nent;i++) if(G.ent[i].hp>0&&G.ent[i].x==x&&G.ent[i].y==y) return &G.ent[i];
+  return NULL;
+}
+static void say(const char *fmt, const char *a){ snprintf(G.msg,sizeof G.msg,fmt,a); }
+
+/* ---------- Generation: rooms + L corridors ---------- */
+typedef struct { int x,y,w,h,cx,cy; } Room;
+static void carve_h(int x0,int x1,int y){ for(int x=x0<x1?x0:x1;x<=(x0<x1?x1:x0);x++) if(G.map[y][x]==T_WALL) G.map[y][x]=T_CORR; }
+static void carve_v(int y0,int y1,int x){ for(int y=y0<y1?y0:y1;y<=(y0<y1?y1:y0);y++) if(G.map[y][x]==T_WALL) G.map[y][x]=T_CORR; }
+static void gen(int depth){
+  memset(G.map,T_WALL,sizeof G.map); memset(G.seen,0,sizeof G.seen);
+  Room rooms[16]; int nr=0;
+  for(int tries=0;tries<200&&nr<12;tries++){
+    Room r={ rr(1,W-12), rr(1,H-7), rr(4,10), rr(3,5), 0,0 };
+    r.cx=r.x+r.w/2; r.cy=r.y+r.h/2; int ok=1;
+    for(int i=0;i<nr;i++){ Room *o=&rooms[i];
+      if(r.x<o->x+o->w+1&&r.x+r.w+1>o->x&&r.y<o->y+o->h+1&&r.y+r.h+1>o->y) ok=0; }
+    if(!ok) continue;
+    for(int y=r.y;y<r.y+r.h;y++) for(int x=r.x;x<r.x+r.w;x++) G.map[y][x]=T_FLOOR;
+    if(nr){ Room *p=&rooms[nr-1]; carve_h(p->cx,r.cx,p->cy); carve_v(p->cy,r.cy,r.cx); }
+    rooms[nr++]=r;
+  }
+  PL->x=rooms[0].cx; PL->y=rooms[0].cy;
+  G.map[rooms[nr-1].cy][rooms[nr-1].cx]=T_STAIRS;
+  G.nent=1;
+  int want=rr(4,7)+depth;
+  for(int i=0;i<want&&G.nent<MAXENT;i++){
+    const MonDef *d; int guard=0;
+    do{ d=&MONS[ri(NMONS)]; }while(d->mindepth>depth&&++guard<50);
+    if(d->mindepth>depth) d=&MONS[0];
+    Room *r=&rooms[rr(1,nr-1>0?nr-1:0)];
+    int x=rr(r->x,r->x+r->w-1), y=rr(r->y,r->y+r->h-1);
+    if(ent_at(x,y)||!walkable(x,y)) continue;
+    Ent *e=&G.ent[G.nent++];
+    e->x=x; e->y=y; e->hp=e->maxhp=d->hp+depth-1; e->atk=d->atk; e->arm=0; e->def=d;
+  }
+  G.nfloor=0;
+  for(int i=0;i<rr(3,6)&&G.nfloor<MAXFLOOR;i++){
+    const ItemDef *d; int guard=0;
+    do{ d=&ITEMS[ri(NITEMS)]; }while(d->mindepth>depth&&++guard<50);
+    if(d->mindepth>depth) continue;
+    Room *r=&rooms[ri(nr)];
+    int x=rr(r->x,r->x+r->w-1), y=rr(r->y,r->y+r->h-1);
+    if(!walkable(x,y)) continue;
+    G.floor[G.nfloor].x=x; G.floor[G.nfloor].y=y; G.floor[G.nfloor].def=d; G.nfloor++;
+  }
+  G.depth=depth;
+}
+
+/* ---------- FOV: radius + line-of-sight (Bresenham) ---------- */
+static int los(int x0,int y0,int x1,int y1){
+  int dx=abs(x1-x0), dy=-abs(y1-y0), sx=x0<x1?1:-1, sy=y0<y1?1:-1, err=dx+dy;
+  for(;;){ if(x0==x1&&y0==y1) return 1;
+    if(!(x0==PL->x&&y0==PL->y)&&(TILES[G.map[y0][x0]].flags&F_OPAQUE)) return 0;
+    int e2=2*err; if(e2>=dy){err+=dy;x0+=sx;} if(e2<=dx){err+=dx;y0+=sy;} }
+}
+static void fov(void){
+  memset(G.vis,0,sizeof G.vis);
+  for(int y=0;y<H;y++) for(int x=0;x<W;x++){
+    int dx=x-PL->x, dy=y-PL->y;
+    if(dx*dx+dy*dy<=64&&los(PL->x,PL->y,x,y)){ G.vis[y][x]=1; G.seen[y][x]=1; }
+  }
+}
+
+/* ---------- Combat & actions ---------- */
+static void attack(Ent *a, Ent *d){
+  const char *an=a->def?a->def->name:"You", *dn=d->def?d->def->name:"you";
+  if(ri(100)<25){ snprintf(G.msg,sizeof G.msg,"%s miss%s %s.",an,a->def?"es":"",dn); return; }
+  int dmg=rr(1,a->atk)-d->arm; if(dmg<1)dmg=1;
+  d->hp-=dmg;
+  snprintf(G.msg,sizeof G.msg,"%s hit%s %s for %d.%s",an,a->def?"s":"",dn,dmg,
+           d->hp<=0?(d->def?" It dies!":" You die..."):"");
+  if(d==PL&&d->hp<=0) G.over=1;
+  if(a==PL&&d->def&&d->hp<=0){
+    int gain=d->def->hp+d->def->atk*2+G.depth;
+    G.xp+=gain;
+    int need=G.level*20;
+    if(G.xp>=need){ G.xp-=need; G.level++; PL->maxhp+=4; PL->hp+=4;
+      if(G.level%2==0) PL->atk++;
+      snprintf(G.msg,sizeof G.msg,"Welcome to level %d! (+%d XP)",G.level,gain);
+    } else snprintf(G.msg,sizeof G.msg,"You kill the %s. (+%d XP)",d->def->name,gain);
+  }
+}
+static int move_or_attack(Ent *e,int dx,int dy){
+  int nx=e->x+dx, ny=e->y+dy; Ent *t=ent_at(nx,ny);
+  if(t&&t!=e){ if((e==PL)!=(t==PL)) attack(e,t); return 1; }
+  if(walkable(nx,ny)){ e->x=nx; e->y=ny; return 1; }
+  return 0;
+}
+static void ai(Ent *e){
+  int dx=PL->x-e->x, dy=PL->y-e->y, dist=abs(dx)+abs(dy);
+  int sees=dist<=8&&los(e->x,e->y,PL->x,PL->y);
+  if(sees&&dist==1){ attack(e,PL); return; }
+  int mx=0,my=0;
+  if(sees&&e->def->ai==AI_CHASE){ mx=(dx>0)-(dx<0); my=mx?0:(dy>0)-(dy<0); }
+  else if(sees&&e->def->ai==AI_FLEE&&e->hp<e->maxhp){ mx=(dx<0)-(dx>0); my=mx?0:(dy<0)-(dy>0); }
+  else if(ri(3)==0){ mx=rr(-1,1); my=mx?0:rr(-1,1); }
+  if(mx||my) move_or_attack(e,mx,my);
+}
+
+/* ---------- Inventory ---------- */
+static int inv_free(void){ for(int i=0;i<26;i++) if(!G.inv[i]) return i; return -1; }
+static void pickup(void){
+  for(int i=0;i<G.nfloor;i++) if(G.floor[i].x==PL->x&&G.floor[i].y==PL->y){
+    int s=inv_free(); if(s<0){ say("Your pack is full.",""); return; }
+    G.inv[s]=G.floor[i].def;
+    snprintf(G.msg,sizeof G.msg,"You pick up a %s (%c).",G.inv[s]->name,'a'+s);
+    G.floor[i]=G.floor[--G.nfloor]; return;
+  }
+  say("Nothing here to pick up.","");
+}
+static void apply_item(int s){ /* wield/wear/quaff/eat by kind */
+  const ItemDef *d=G.inv[s]; if(!d){ say("No such item.",""); return; }
+  if(d->kind=='W'){ G.wielded=s; PL->atk=4+d->power;
+    snprintf(G.msg,sizeof G.msg,"You wield the %s.",d->name); }
+  else if(d->kind=='A'){ G.worn=s; PL->arm=d->power;
+    snprintf(G.msg,sizeof G.msg,"You wear the %s.",d->name); }
+  else if(d->kind=='P'){ PL->hp+=d->power; if(PL->hp>PL->maxhp)PL->hp=PL->maxhp;
+    snprintf(G.msg,sizeof G.msg,"You quaff the %s. (+%d HP)",d->name,d->power);
+    G.inv[s]=NULL; }
+  else if(d->kind=='F'){ PL->hp+=d->power; if(PL->hp>PL->maxhp)PL->hp=PL->maxhp;
+    snprintf(G.msg,sizeof G.msg,"You eat the %s. (+%d HP)",d->name,d->power);
+    G.inv[s]=NULL; }
+}
+static void drop_item(int s){
+  if(!G.inv[s]||G.nfloor>=MAXFLOOR){ say("Cannot drop that.",""); return; }
+  G.floor[G.nfloor].x=PL->x; G.floor[G.nfloor].y=PL->y;
+  G.floor[G.nfloor].def=G.inv[s]; G.nfloor++;
+  snprintf(G.msg,sizeof G.msg,"You drop the %s.",G.inv[s]->name);
+  if(G.wielded==s){ G.wielded=-1; PL->atk=4; }
+  if(G.worn==s){ G.worn=-1; PL->arm=1; }
+  G.inv[s]=NULL;
+}
+
+/* ---------- Save / load (binary, versioned; pointers stored as indices) ---------- */
+#define SAVE_MAGIC 0x444C5632u /* "DLV2" */
+typedef struct { int x,y,hp,maxhp,atk,arm,defidx; } EntSave;
+static int mon_index(const MonDef *d){ return d?(int)(d-MONS):-1; }
+static int item_index(const ItemDef *d){ return d?(int)(d-ITEMS):-1; }
+static void save_game(void){
+  FILE *f=fopen("delve.sav","wb"); if(!f){ say("Cannot write save file.",""); return; }
+  uint32_t magic=SAVE_MAGIC; fwrite(&magic,4,1,f);
+  fwrite(&rng_state,4,1,f);
+  int hdr[7]={G.nent,G.depth,G.turn,G.nfloor,G.wielded,G.xp,G.level};
+  fwrite(hdr,sizeof(int),7,f); fwrite(&G.worn,sizeof(int),1,f);
+  fwrite(G.map,1,sizeof G.map,f); fwrite(G.seen,1,sizeof G.seen,f);
+  for(int i=0;i<G.nent;i++){ EntSave e={G.ent[i].x,G.ent[i].y,G.ent[i].hp,
+    G.ent[i].maxhp,G.ent[i].atk,G.ent[i].arm,mon_index(G.ent[i].def)};
+    fwrite(&e,sizeof e,1,f); }
+  for(int i=0;i<G.nfloor;i++){ int v[3]={G.floor[i].x,G.floor[i].y,item_index(G.floor[i].def)};
+    fwrite(v,sizeof(int),3,f); }
+  for(int i=0;i<26;i++){ int v=item_index(G.inv[i]); fwrite(&v,sizeof(int),1,f); }
+  fclose(f); say("Game saved.","");
+}
+static void rd(void *p,size_t n,FILE *f){ if(fread(p,1,n,f)!=n){} }
+static void load_game(void){
+  FILE *f=fopen("delve.sav","rb"); if(!f){ say("No save file found.",""); return; }
+  uint32_t magic=0; if(fread(&magic,4,1,f)!=1||magic!=SAVE_MAGIC){
+    fclose(f); say("Save file is corrupt or from another version.",""); return; }
+  rd(&rng_state,4,f);
+  int hdr[7]; rd(hdr,sizeof(int)*7,f); rd(&G.worn,sizeof(int)*1,f);
+  G.nent=hdr[0]; G.depth=hdr[1]; G.turn=hdr[2]; G.nfloor=hdr[3]; G.wielded=hdr[4];
+  G.xp=hdr[5]; G.level=hdr[6];
+  rd(G.map,sizeof G.map,f); rd(G.seen,sizeof G.seen,f);
+  for(int i=0;i<G.nent;i++){ EntSave e; rd(&e,sizeof e,f);
+    G.ent[i].x=e.x; G.ent[i].y=e.y; G.ent[i].hp=e.hp; G.ent[i].maxhp=e.maxhp;
+    G.ent[i].atk=e.atk; G.ent[i].arm=e.arm;
+    G.ent[i].def=e.defidx>=0?&MONS[e.defidx]:NULL; }
+  for(int i=0;i<G.nfloor;i++){ int v[3]; rd(v,sizeof(int)*3,f);
+    G.floor[i].x=v[0]; G.floor[i].y=v[1]; G.floor[i].def=&ITEMS[v[2]]; }
+  for(int i=0;i<26;i++){ int v; rd(&v,sizeof(int)*1,f);
+    G.inv[i]=v>=0?&ITEMS[v]:NULL; }
+  fclose(f); G.over=0; say("Game loaded.","");
+}
+
+/* ---------- Terminal I/O ---------- */
+#ifndef _WIN32
+static struct termios orig;
+static void raw(int on){
+  if(on){ tcgetattr(0,&orig); struct termios t=orig;
+    t.c_lflag&=~(ICANON|ECHO); tcsetattr(0,TCSANOW,&t); }
+  else tcsetattr(0,TCSANOW,&orig);
+}
+static int getkey(void){ int c=getchar(); if(c==EOF) return 'q';
+  if(c==27&&getchar()=='['){ c=getchar();
+    return c=='A'?'k':c=='B'?'j':c=='C'?'l':c=='D'?'h':0; }
+  return c; }
+#else
+static void raw(int on){ (void)on; }
+static int getkey(void){ int c=_getch();
+  if(c==0||c==224){ c=_getch();
+    return c==72?'k':c==80?'j':c==77?'l':c==75?'h':0; }
+  return c; }
+#endif
+static void draw(void){
+  printf("\033[H");
+  for(int y=0;y<H;y++){
+    for(int x=0;x<W;x++){
+      char c=' '; const char *col="";
+      if(G.seen[y][x]){
+        c=TILES[G.map[y][x]].glyph;
+        if(G.map[y][x]==T_CORR) c='#';
+        col=G.vis[y][x]?"":"\033[2m";
+        if(G.vis[y][x]) for(int i=0;i<G.nfloor;i++)
+          if(G.floor[i].x==x&&G.floor[i].y==y){ c=G.floor[i].def->glyph; col="\033[36m"; }
+        Ent *e=G.vis[y][x]?ent_at(x,y):NULL;
+        if(e){ c=e==PL?'@':e->def->glyph; col=e==PL?"\033[1;33m":"\033[31m"; }
+      }
+      printf("%s%c\033[0m",col,c);
+    }
+    printf("\r\n");
+  }
+  printf("HP %d/%d  Lv %d  XP %d/%d  Depth %d  Turn %d  %s\033[K\r\n",PL->hp,PL->maxhp,G.level,G.xp,G.level*20,G.depth,G.turn,G.msg);
+  fflush(stdout);
+}
+
+static void show_inv(void){
+  printf("\033[H\033[2JInventory (letter = wield/wear/quaff/eat, d+letter = drop, any other key = close)\r\n\r\n");
+  int any=0;
+  for(int i=0;i<26;i++) if(G.inv[i]){ any=1;
+    printf(" %c - %s%s%s\r\n",'a'+i,G.inv[i]->name,
+      G.wielded==i?" (wielded)":"",G.worn==i?" (worn)":""); }
+  if(!any) printf(" (empty)\r\n");
+  fflush(stdout);
+}
+
+/* ---------- Main loop ---------- */
+int main(int argc,char **argv){
+  rng_state=argc>1?(uint32_t)strtoul(argv[1],0,10):(uint32_t)time(0);
+  if(!rng_state) rng_state=1;
+  memset(&G,0,sizeof G);
+  PL->hp=PL->maxhp=16; PL->atk=4; PL->arm=1; PL->def=NULL; G.wielded=G.worn=-1; G.level=1; G.xp=0;
+  gen(1); say("Welcome to Delvelet. Find the stairs (>).","");
+  raw(1); printf("\033[2J\033[?25l");
+  while(!G.over){
+    fov(); draw();
+    int c=getkey(), dx=0, dy=0, acted=0;
+    switch(c){
+      case 'q': G.over=2; break;
+      case 'h': dx=-1; break; case 'l': dx=1; break;
+      case 'k': dy=-1; break; case 'j': dy=1; break;
+      case 'y': dx=dy=-1; break; case 'u': dx=1;dy=-1; break;
+      case 'b': dx=-1;dy=1; break; case 'n': dx=dy=1; break;
+      case '.': acted=1; break;
+      case 'S': save_game(); break;
+      case 'L': load_game(); printf("\033[2J"); break;
+      case 'g': pickup(); acted=1; break;
+      case 'i': { show_inv(); int k=getkey();
+        if(k=='d'){ int k2=getkey(); if(k2>='a'&&k2<='z') drop_item(k2-'a'); }
+        else if(k>='a'&&k<='z') apply_item(k-'a');
+        printf("\033[2J"); acted=1; } break;
+      case '>':
+        if(G.map[PL->y][PL->x]==T_STAIRS){ gen(G.depth+1);
+          say("You descend deeper...",""); acted=1; }
+        else say("No stairs here.","");
+        break;
+    }
+    if(G.over) break;
+    if((dx||dy)&&move_or_attack(PL,dx,dy)) acted=1;
+    if(!acted) continue;
+    G.turn++;
+    if(G.turn%10==0&&PL->hp<PL->maxhp) PL->hp++;
+    for(int i=1;i<G.nent&&!G.over;i++) if(G.ent[i].hp>0) ai(&G.ent[i]);
+  }
+  printf("\033[?25h"); raw(0);
+  printf("\n%s Depth %d, %d turns.\n",G.over==1?"You died.":"You quit.",G.depth,G.turn);
+  return 0;
+}
