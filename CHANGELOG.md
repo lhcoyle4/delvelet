@@ -30,3 +30,8 @@ routed iteration.
 
 ## Repo
 - Published to GitHub Dec 20, 2026 (Route order #5).
+
+## v5 — Scrolls & spells (Route order #6)
+- Scroll item kind `?`: magic mapping (reveals level), teleportation
+  (random safe tile), fireball (6-12 dmg to nearest visible monster,
+  XP on kill). Read via inventory letter; consumed on use. 15.8 KB.
