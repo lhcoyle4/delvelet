@@ -49,3 +49,11 @@ routed iteration.
   dragons potions 80% (hoard); shaman/wizard scrolls 60%.
 - Per-monster dropchance field; drops are depth-appropriate.
 - Principle: loot makes sense for where it came from. 16.7 KB.
+
+## v6 — Economy: gold, merchants, scarcity pricing (Route order)
+- Gold: start 20; monsters drop context-scaled purses (richer prey pays more).
+- Wandering merchants `h` on ~45% of levels; bump to trade, buy/sell UI.
+- Prices = base x scarcity x merchant greed x environment:
+  scrolls 3x scarcity and only ~5% stocked; food pricier deeper;
+  each merchant has a greed personality 0.80x-1.60x. Sell at 40%.
+- Save format v3 (gold persists). 20.4 KB.
