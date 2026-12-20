@@ -42,3 +42,10 @@ routed iteration.
   the only monsters that drop scrolls (60% on death, depth-appropriate).
 - General drop system: MonDef.drop = item kind; loot is context-specific
   by construction. No fireball scrolls off slimes. 16.6 KB.
+
+## v5.2 — Context-specific loot everywhere (Case's design principle, retroactive)
+- Rats drop food (rat meat / piece of cheese, new drop-only items) 50%;
+  goblins weapons 30%; orcs weapons 45%; trolls armor 40%;
+  dragons potions 80% (hoard); shaman/wizard scrolls 60%.
+- Per-monster dropchance field; drops are depth-appropriate.
+- Principle: loot makes sense for where it came from. 16.7 KB.
