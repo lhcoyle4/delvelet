@@ -92,3 +92,7 @@ routed iteration.
 - Spawn room could be sealed off from the stairs. Gen now flood-fills
   from spawn; if stairs unreachable, carves an emergency corridor.
   Fixed in both C and browser builds.
+
+## v7.5 — Corridor glyph (playtest feedback)
+- Corridors no longer share '#' with walls: browser draws corridors as
+  middle-dot, C as ':'. '#' means wall, only wall.
