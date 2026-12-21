@@ -96,3 +96,7 @@ routed iteration.
 ## v7.5 — Corridor glyph (playtest feedback)
 - Corridors no longer share '#' with walls: browser draws corridors as
   middle-dot, C as ':'. '#' means wall, only wall.
+
+## v7.6 — Debug mode (playtest feedback)
+- F2 (or backtick) toggles debug: log entries append hit roll vs needed,
+  damage dice, armor. F11 avoided (browser fullscreen).
