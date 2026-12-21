@@ -514,7 +514,11 @@ int main(int argc,char **argv){
       case 'k': dy=-1; break; case 'j': dy=1; break;
       case 'y': dx=dy=-1; break; case 'u': dx=1;dy=-1; break;
       case 'b': dx=-1;dy=1; break; case 'n': dx=dy=1; break;
-      case '.': acted=1; break;
+      case '4': dx=-1; break; case '6': dx=1; break;
+      case '8': dy=-1; break; case '2': dy=1; break;
+      case '7': dx=dy=-1; break; case '9': dx=1;dy=-1; break;
+      case '1': dx=-1;dy=1; break; case '3': dx=dy=1; break;
+      case '.': case '5': acted=1; break;
       case 'S': save_game(); break;
       case 'L': load_game(); printf("\033[2J"); break;
       case 'g': pickup(); acted=1; break;
