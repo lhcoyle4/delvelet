@@ -81,3 +81,9 @@ routed iteration.
 - Browser: running log panel right of grid, newest first, turn-stamped,
   <=140 chars/entry. Attacks narrate weapon, verb, body part, damage
   math (raw-armor), and target HP remaining.
+
+## v7.3 — Persistent "look" (playtest feedback)
+- Peripheral-vision panel above the log: <=140-char room description,
+  updated every move, names visible monsters. 8 room themes (dripping
+  cavern, sandy hollow, crystal grotto, ossuary...).
+- Combat misses cite footing ("poor on loose sand") from room theme.
