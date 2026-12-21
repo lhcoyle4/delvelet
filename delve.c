@@ -156,6 +156,23 @@ static void gen(int depth){
        ((walkable(x-1,y)&&walkable(x+1,y))||(walkable(x,y-1)&&walkable(x,y+1))))
       G.map[y][x]=T_SDOOR;
   }
+  { /* connectivity guarantee: stairs reachable from spawn, else carve */
+    static uint8_t reach[H][W]; memset(reach,0,sizeof reach);
+    int qx[W*H],qy[W*H],qh=0,qt=0;
+    qx[qt]=PL->x; qy[qt]=PL->y; qt++; reach[PL->y][PL->x]=1;
+    const int dxs[4]={1,-1,0,0},dys[4]={0,0,1,-1};
+    while(qh<qt){ int x=qx[qh],y=qy[qh]; qh++;
+      for(int k=0;k<4;k++){ int nx=x+dxs[k],ny=y+dys[k];
+        if(walkable(nx,ny)&&!reach[ny][nx]){ reach[ny][nx]=1;
+          qx[qt]=nx; qy[qt]=ny; qt++; } } }
+    int sx=rooms[nr-1].cx, sy=rooms[nr-1].cy;
+    if(!reach[sy][sx]){ int x=PL->x,y=PL->y;
+      while(x!=sx){ x+=(sx>x)-(sx<x);
+        if(G.map[y][x]==T_WALL||G.map[y][x]==T_SDOOR) G.map[y][x]=T_CORR; }
+      while(y!=sy){ y+=(sy>y)-(sy<y);
+        if(G.map[y][x]==T_WALL||G.map[y][x]==T_SDOOR) G.map[y][x]=T_CORR; }
+      G.map[sy][sx]=T_STAIRS; }
+  }
   G.nwares=0; G.trader_idx=-1;
   G.depth=depth;
 }
