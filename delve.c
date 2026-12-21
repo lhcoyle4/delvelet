@@ -32,7 +32,7 @@ typedef struct { char glyph; uint8_t flags; } Tile;
 static const Tile TILES[T_COUNT] = {
   [T_WALL]   = { '#', F_OPAQUE },
   [T_FLOOR]  = { '.', F_WALK },
-  [T_CORR]   = { '#', F_WALK },   /* corridor drawn dim, see draw() */
+  [T_CORR]   = { ':', F_WALK },   /* corridor: distinct from wall '#' */
   [T_STAIRS] = { '>', F_WALK },
   [T_SDOOR]  = { '#', F_OPAQUE }, /* secret door: looks like wall */
 };
@@ -436,7 +436,6 @@ static void draw(void){
       char c=' '; const char *col="";
       if(G.seen[y][x]){
         c=TILES[G.map[y][x]].glyph;
-        if(G.map[y][x]==T_CORR) c='#';
         col=G.vis[y][x]?"":"\033[2m";
         if(G.vis[y][x]) for(int i=0;i<G.nfloor;i++)
           if(G.floor[i].x==x&&G.floor[i].y==y){ c=G.floor[i].def->glyph; col="\033[36m"; }
