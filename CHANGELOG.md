@@ -76,3 +76,8 @@ routed iteration.
 ## v7.1 — Browser version
 - delvelet.html: full JS port (all v7 systems), save via localStorage.
 - Live at https://lhcoyle4.github.io/delvelet.html for playtesting on Lemur.
+
+## v7.2 — Combat log (playtest feedback)
+- Browser: running log panel right of grid, newest first, turn-stamped,
+  <=140 chars/entry. Attacks narrate weapon, verb, body part, damage
+  math (raw-armor), and target HP remaining.
