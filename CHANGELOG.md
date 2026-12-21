@@ -100,3 +100,5 @@ routed iteration.
 ## v7.6 — Debug mode (playtest feedback)
 - F2 (or backtick) toggles debug: log entries append hit roll vs needed,
   damage dice, armor. F11 avoided (browser fullscreen).
+- Debug expanded: AI decisions (pos/hp/dist/sees/mode), shop price math
+  (base x scarcity x greed x cha), state line (rng, counts, equipment).
