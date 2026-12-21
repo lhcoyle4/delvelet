@@ -87,3 +87,8 @@ routed iteration.
   updated every move, names visible monsters. 8 room themes (dripping
   cavern, sandy hollow, crystal grotto, ossuary...).
 - Combat misses cite footing ("poor on loose sand") from room theme.
+
+## v7.4 — Connectivity guarantee (playtest bug)
+- Spawn room could be sealed off from the stairs. Gen now flood-fills
+  from spawn; if stairs unreachable, carves an emergency corridor.
+  Fixed in both C and browser builds.
